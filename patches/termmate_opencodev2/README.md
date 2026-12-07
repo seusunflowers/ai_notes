@@ -5,7 +5,8 @@
 本目录保存可重复执行的修复脚本、验证工具与回滚备份，用于 Package Control 更新覆盖后快速复原。
 
 > **两套补丁，按 TermMate 版本选：**
-> - **0.7.0 及以上**（上游原生支持 v2，但存在模型列表竞态）→ 用 `tm_patch_v2race.py`。
+> - **0.7.0 及以上**（上游原生支持 v2，但仍缺两处）→ 用 `tm_patch_v2race.py`：模型列表竞态重试 + `compress` 权限放行，两条 hunk 都幂等；
+>   归档已移走、只有解包目录时也能打（0.10.2 的状态）。从 0.10.2 原始归档出发可逐字节复现 `3095EFA1…7A1EE`。
 > - **0.6.x**（完全不支持 v2）→ 用 `tm_patch.py`（即手册 §6 的 30 处修改）。该版本已被 Package Control 淘汰，仅作历史留存。
 
 ## 验证记录
@@ -60,6 +61,16 @@
   直接调用 `TermChatSetModelListHandler.list_items()` 得到 **count=22**（新建会话与恢复的旧会话一致）
 - 最终生效的适配器快照：`backups/opencode_agent.py.patched.091`（112,266 字节，SHA-256 `2A00F19D956B8B7BBA48A423D8A83CEA5AAC3BD5B75E8F938E6ED8E77D1C30D1`）
 
+### 2026-12-07：TermMate 0.10.2 / opencode 2.4.5（第六轮）
+
+- 0.10.2 的 `_fetch_models()` 与 0.9.3 逐行相同（仍是单次 `GET /api/model`），`compress` 权限也仍未放行：
+  **两处都要重打**，故 `tm_patch_v2race.py` 现在一次携带两条 hunk。
+- 原始适配器 112,329 B `C42F3175…2299`；打完 112,975 B LF `3095EFA1…7A1EE`。
+  已验证：拿 `%TEMP%\TermMate.sublime-package.disabled.102`（原始归档）在沙箱里跑一次，产物与线上安装文件**逐字节相同**；再跑一次打印 `SKIP`。
+- 脚本此前在"归档已移走、只剩解包目录"时直接退出——这正是本轮的状态；现在改成就地打补丁。
+- 0.10.2 调用的 12 条路由在 2.4.5 上全部存在（`/api/info` … `/revert/commit`），只有 `{pid}` 与规范的 `{requestID}` 命名差异。
+  未验证的是 UI 侧：模型列表是否填充、DCP 压缩是否不再报权限错——需要重启后在 Sublime 里看一眼（手册 §17.3）。
+
 ## 文件清单
 
 文本文件按 **LF** 统计字节数与 SHA-256（`core.autocrlf=true`：git 里的规范形式是 LF，多数文件在 Windows 工作区被检出成 CRLF，
@@ -68,7 +79,7 @@
 
 | 文件 | 大小 (B) | SHA-256 |
 |---|---|---|
-| `tm_patch_v2race.py` | 6885 | `5DAC30EDE5D48927C413E0B67F42F7EBF73CAD39E1358DD34E254EA28E8845E1` |
+| `tm_patch_v2race.py` | 7995 | `659D5F39E4FF4AB37E9E318440693CFD6F61F283883230D98BD727E3D91F94F9` |
 | `tm_patch.py`（仅 0.6.x） | 33410 | `257DC76247C617378DB7077BE10703E8BAC403A3CE76C2DC25EA09A50A8BA890` |
 | `tm_verify_v2.py` | 14037 | `E7CE008E646479BE633B20164877B9B12DA52DEBB6467C9441D17E8DC3500ACE` |
 | `tm_probe_v2.py` | 11811 | `DF2B2F83537F5DF0CC7EA35C44FE1D09A3833755BBBBBC1F4175A0FB3A370500` |
@@ -79,6 +90,8 @@
 | `backups/opencode_agent.py.pre_script.bak` | 68081 | `11EF79EA0B074359AFDEC328EC01F311940AFC8B306A3D0BFDE51E2612D45C19` |
 | `backups/opencode_agent.py.patched.verified` | 84530 | `1ACD5B4C006369EA0D97D769B5016CD7907D258C46606C3F63610CFE93C4C149` |
 | `backups/opencode_agent.py.patched.091` | 112266 | `2A00F19D956B8B7BBA48A423D8A83CEA5AAC3BD5B75E8F938E6ED8E77D1C30D1` |
+| `backups/opencode_agent.py.orig.102` | 112329 | `C42F317532F0AF650F3B259F5CFA8D495875E0CB7FEF2C3201208FD12BD02299` |
+| `backups/opencode_agent.py.patched.102` | 112975 | `3095EFA1DC84818B8FB05899D47731218C7ED72AAB9BD4DF99A23D6DFD97A1EE` |
 | `backups/TermMate.sublime-package.disabled.060` | 505751 | `5F2D8F67ACEEC22FDCBDCF9118D73FF5F3D99B2624ED76163B5ADB94D6C426AE` |
 
 ## 使用方法

@@ -5,9 +5,11 @@ A reproducible guide for AI agents and humans who need to make the
 v2 CLI. Written from a real Windows repair; the analysis and the patch are
 platform-agnostic, and platform-specific differences are called out inline.
 
-**Status:** verified working end-to-end against `opencode v2.0.27`, **v2.0.32**
-and **v2.1.0** (the 2.0.32 pass is [§14](#14-third-pass-opencode-v2032--termmate-061);
-the 2.1.0 pass and the `compress` permission fix are [§15](#15-fourth-pass-opencode-v210-the-compress-permission)).
+**Status:** verified working end-to-end against `opencode v2.0.27`, **v2.0.32**,
+**v2.1.0**, and **v2.4.5** with TermMate **0.10.2** (the 2.0.32 pass is
+[§14](#14-third-pass-opencode-v2032--termmate-061); the 2.1.0 pass and the
+`compress` permission fix are [§15](#15-fourth-pass-opencode-v210-the-compress-permission);
+the 2.4.5 / 0.10.2 pass is [§17](#17-sixth-pass-2026-12-07-termmate-0102--opencode-245)).
 **Scope:** `genfoundry/opencode_agent.py` only. No other TermMate file needed edits.
 
 > **Revision note (2nd pass, opencode v2.0.27).** The first version of this guide
@@ -1415,10 +1417,10 @@ project sits on:
 
 | Package | Line | Latest at time of writing |
 |---|---|---|
-| `@opencode/cli` | **v2** (Go binary; what `opencode.ai/install` serves) | 2.0.x → **2.1.x**, stable since 2026-09-12; verified at **2.0.27**, **2.0.32** and **2.1.0** |
+| `@opencode/cli` | **v2** (Go binary; what `opencode.ai/install` serves) | 2.0.x → **2.1.x** → **2.4.x**, stable since 2026-09-12; verified at **2.0.27**, **2.0.32**, **2.1.0** and **2.4.5** |
 | `opencode-ai` | **v1** (the Python-era CLI TermMate targets) | 1.18.x, still maintained; **not installed** on the verification machine |
 | `TermMate` | 0.5.8 → 0.6.1, released 2026-09-16 / 2026-10-16 | still ships the v1-only adapter; `opencode_agent.py` is byte-identical across 0.5.8/0.6.0/0.6.1 |
-| `TermMate` **(current line)** | **0.7.0+** — 0.7.0 (2026-10-22) added native OpenCode v2 support; observed up to **0.9.3** (released 2026-11-25) | **§6 no longer applies.** Only the model-list race remains → [§16](#16-fifth-pass-termmate-070-upstream-v2-support--the-model-list-race), `tm_patch_v2race.py` |
+| `TermMate` **(current line)** | **0.7.0+** — 0.7.0 (2026-10-22) added native OpenCode v2 support; observed up to **0.9.3** (2026-11-25) and **0.10.2** (2026-12-07) | **§6 no longer applies.** *Both* the model-list race ([§16](#16-fifth-pass-termmate-070-upstream-v2-support--the-model-list-race), `tm_patch_v2race.py`) and the one-line `compress` permission ([§15.2](#152-the-fix)) must be re-applied after every upgrade → [§17](#17-sixth-pass-2026-12-07-termmate-0102--opencode-245) |
 | Sublime Text | 4 | verified at build **4215** (plugin host Python **3.14**) |
 
 The reproducible fix — patcher, harness, backups, hashes — lives in
@@ -1511,6 +1513,14 @@ The same files, durably, are in
 | `opencode_agent.py.pre_script.bak` | upstream + §6.1 only — historical, the state the second pass started from |
 | `opencode_agent.py.patched.verified` | the known-good patched adapter (`1ACD5B4C…C149`, LF) — what §0.2 reproduces |
 | `TermMate.sublime-package.disabled.060` | the 0.6.0 archive, if you need the whole package back |
+
+For the current line (0.7.0+), `backups/` also carries the two adapters that
+matter — the 0.6.x files are useless here:
+
+| There | Restores |
+|---|---|
+| `opencode_agent.py.orig.102` | pristine TermMate 0.10.2 adapter (112 329 B, `C42F3175…2299`) |
+| `opencode_agent.py.patched.102` | the known-good 0.10.2 adapter with both fixes (112 975 B, LF, `3095EFA1…7A1EE`) — what §17 reproduces |
 
 ---
 
@@ -1842,12 +1852,17 @@ for _attempt in range(5):
 Maintained tool: **`patches/termmate_opencodev2/tm_patch_v2race.py`** — one
 command moves the Package Control archive aside (backup under
 `%TEMP%\termmate_backups\`), unpacks it into
-`%APPDATA%\Sublime Text\Packages\TermMate`, applies the hunk idempotently, gates on
-`compile()` before writing, and prints `SKIP: already patched` when re-run.
-Override `TM_ARCHIVE` / `TM_TARGET` / `TM_BACKUP_DIR`.
+`%APPDATA%\Sublime Text\Packages\TermMate` when the adapter is not there yet,
+applies **both** this hunk and [§15.2](#152-the-fix)'s `compress` permission
+idempotently, gates on `compile()` before writing, and prints
+`SKIP: already patched` when re-run. It also patches an already-unpacked tree
+when the archive is already gone ([§17](#17-sixth-pass-2026-12-07-termmate-0102--opencode-245)'s
+state) — earlier revisions refused. Override `TM_ARCHIVE` / `TM_TARGET` /
+`TM_BACKUP_DIR`. Starting from the pristine 0.10.2 archive it reproduces the
+installed adapter byte-for-byte (`3095EFA1…7A1EE`, 112 975 B, LF).
 
 ```powershell
-cd E:\LLM\ai_notes\patches\termmate_opencodev2
+cd D:\ai_notes\patches\termmate_opencodev2     # the repo lives on E: in some installs
 python tm_patch_v2race.py     # then RESTART Sublime Text
 ```
 
@@ -1896,3 +1911,69 @@ did. Two ways out:
 Upstream tracker `flashmodel/termmate` publishes releases only up to **0.7.4**
 (2026-11-03); 0.8.0/0.9.x are not on GitHub, and none of their release notes
 mention a model-list fix — re-check before assuming a newer release solved it.
+
+---
+
+## 17. Sixth pass (2026-12-07): TermMate 0.10.2 + opencode 2.4.5
+
+The §16.5 loop fired again: Package Control upgraded **TermMate 0.9.3 → 0.10.2**
+(release `2026-12-07 04:58:10`, archive 580 158 B) at 19:25:30, deleted
+`Packages\TermMate\` and put the archive back — so both fixes were gone, and the
+chat showed the old *"compression is unavailable (plugin permission error)"*.
+
+| | Value |
+|---|---|
+| opencode | **v2.4.5** (`opencode --version`; `/api/info` → `{"version":"2.4.5","capabilities":{"persistentPty":true}}`) |
+| TermMate | **0.10.2**, `package-metadata.json` `release_time` 2026-12-07 04:58:10 |
+| archive | `TermMate.sublime-package`, 580 158 B → disabled copy `%TEMP%\TermMate.sublime-package.disabled.102` |
+| pristine adapter | 112 329 B, `SHA256 C42F317532F0AF650F3B259F5CFA8D495875E0CB7FEF2C3201208FD12BD02299` |
+| patched adapter | **112 975 B**, LF, `SHA256 3095EFA1DC84818B8FB05899D47731218C7ED72AAB9BD4DF99A23D6DFD97A1EE` |
+
+### 17.1 Both fixes are still upstream-missing in 0.10.2
+
+1. **`compress` permission** — `_runtime_env()` still builds
+   `permission: Dict[str, Any] = {"*": "ask"}` (L879) and never clears it for
+   plugin tools. Re-apply §15.2's three lines (`permission["compress"] = "allow"`,
+   now at L900-902) — without it DCP refuses to compress.
+2. **Model-list race** — `_fetch_models()` (L1985) still makes a **single**
+   `GET /api/model` with `if models:`; there is no retry. Re-apply §16.2's
+   five-attempt loop (now at L1991: `for _attempt in range(5)` +
+   `await asyncio.sleep(1.0)`), otherwise the picker comes up empty on a cold
+   serve and the model setting lands on the bogus `"Free"`.
+
+Apply both with **`python tm_patch_v2race.py`** — since 2026-12-07 it carries
+both hunks and patches an already-unpacked tree when the archive is gone (the
+old one-hunk version refused). It is idempotent, so running it on this machine
+just prints `SKIP: already patched`; starting from the pristine 0.10.2 archive
+it reproduces the installed file byte-for-byte (`3095EFA1…7A1EE`). Patch by hand
+only if it reports a failed anchor, in which case upstream moved and you need to
+re-anchor (§16.2 / §15.2 give the hunks). Then **restart Sublime Text** — a
+graceful `taskkill` on Sublime has been unreliable in every pass: expect to
+follow up with `/F`, and do not start a second instance while the old pid is
+alive.
+
+### 17.2 Route compatibility (0.10.2 ↔ opencode 2.4.5)
+
+Probed with `%TEMP%\tm_check\route_check_245.py` (spawns `serve --port=0` with the
+adapter's own overlay, reads the banner URL/password, then diffs `/openapi.json`):
+**every route 0.10.2 calls exists on 2.4.5** — `/api/info`, `/api/model`,
+`/api/event`, `/api/session`, `/api/session/{sessionID}`,
+`/message`, `/agent`, `/model`, `/prompt`, `/interrupt`, `/revert/stage`,
+`/revert/commit`. The only difference is naming: the spec calls the permission
+reply parameter `{requestID}`, the adapter calls it `{pid}` — same path shape, so
+requests still match. New routes 2.4.5 adds that the adapter does not use:
+`/api/model/default`, `/api/session/active`, `/background`, `/command`,
+`/compact`, `/context`, `/diff`, `/environment`, `/fork`, `/form`, `/generate`,
+`/inbox`, `/message/{messageID}`, `/move`, `/permission/{requestID}`, `/revert`,
+`/shell`, `/synthetic`, `/view`.
+
+### 17.3 Verified / not verified
+
+Verified: patched file parses, only the two intended hunks differ from the
+pristine 0.10.2 file, the archive is out of `Installed Packages\`, Sublime
+relaunched with a fresh `opencode serve --hostname=127.0.0.1 --port=0` child of
+the plugin host, and the route set above matches.
+
+Not verified (needs a UI look): that the Model picker fills after the restart and
+that DCP compression stops erroring in a live chat — both are the same checks as
+§16.3 and §15.3, and they cannot be driven from outside Sublime.

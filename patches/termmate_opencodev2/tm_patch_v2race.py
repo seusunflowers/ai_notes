@@ -1,22 +1,27 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""TermMate OpenCode v2 model-list race fix (TermMate 0.7.0+).
+"""TermMate upgrade-revert fixes (0.7.0 … 0.10.2): empty model list, no compress.
 
-Symptom: after "TermMate: Start Chat", the "TermMate: Model" picker is empty.
+Two hunks, both still missing as of TermMate 0.10.2:
 
-Cause: OpenCode v2 registers providers asynchronously after its server starts.
-TermMate's OpenCodeAgent._fetch_models() fetches /api/model exactly once, right
-after connect, and never retries when the list comes back empty -- so
-available_models stays empty for the whole session and the picker has nothing
-to show.
-
-Fix: retry the v2 fetch a few times before giving up.
+1. Model-list race.  Symptom: after "TermMate: Start Chat", "TermMate: Model"
+   is empty.  OpenCode v2 registers providers asynchronously after its server
+   starts, but OpenCodeAgent._fetch_models() fetches /api/model once and never
+   retries when it comes back empty, so available_models stays empty.
+   Fix: retry the v2 fetch up to five times.
+2. Compress permission.  The adapter passes {"*": "ask"} to OpenCode and only
+   pre-approves the tools it can answer for itself; "compress" is a plugin
+   tool OpenCode has no prompt for, so it is denied mid-turn.
+   Fix: permission["compress"] = "allow".
 
 This script:
-  1. moves the Package Control archive out of Installed Packages (backup kept)
-  2. unpacks it into Packages/TermMate, which Sublime Text prefers over the
-     archive (this is why a Package Control update silently reverts the patch)
-  3. patches genfoundry/opencode_agent.py (idempotent)
+  1. moves the Package Control archive out of Installed Packages (backup kept;
+     skipped when Package Control already did that or you did it by hand)
+  2. unpacks it into Packages/TermMate when the adapter is not there yet,
+     which Sublime Text prefers over the archive (a Package Control update
+     silently reverts both fixes)
+  3. applies whichever hunks are missing to genfoundry/opencode_agent.py,
+     idempotently, and won't write unless every anchor matches exactly once
   4. reminds you to restart Sublime Text
 
 Run:  python tm_patch_v2race.py
@@ -81,12 +86,13 @@ OLD = """    async def _fetch_models(self) -> None:
 NEW = """    async def _fetch_models(self) -> None:
         try:
             if self.version >= 2:
+                # v2 registers providers asynchronously after the server
+                # starts, so the first /api/model call can come back empty.
                 models = []
-                # OpenCode v2 registers providers asynchronously after the
-                # server starts, so /api/model can be empty on the first
-                # call; retry briefly before giving up.
                 for _attempt in range(5):
-                    raw_models = self._unwrap(await self._http("GET", "/api/model"))
+                    raw_models = self._unwrap(
+                        await self._http("GET", "/api/model")
+                    )
                     models = []
                     items = (
                         raw_models
@@ -120,56 +126,75 @@ NEW = """    async def _fetch_models(self) -> None:
                     ))
                 return"""
 
+# Compress is a plugin tool: OpenCode has no prompt it can show for it, so the
+# {"*": "ask"} default in _build_env disables it mid-turn.
+COMPRESS_OLD = '        inline["permission"] = permission\n'
+
+COMPRESS_NEW = """        # Compress is a plugin tool: OpenCode cannot prompt for it, so the
+        # "*": "ask" default above would disable it outright.
+        permission["compress"] = "allow"
+
+        inline["permission"] = permission
+"""
+
+EDITS = [
+    ("model-list retry", ANCHOR, OLD, NEW),
+    ("compress permission", 'permission["compress"]', COMPRESS_OLD, COMPRESS_NEW),
+]
+
+
+def move_archive(stamp: str) -> None:
+    """The archive outranks Packages/TermMate, so it has to leave the load path."""
+    if not os.path.exists(ARCHIVE):
+        return
+    backup = os.path.join(BACKUP_DIR, "TermMate-%s.sublime-package" % stamp)
+    shutil.move(ARCHIVE, backup)
+    print("archive  -> %s" % backup)
+
 
 def main() -> int:
     if not os.path.exists(ADAPTER) and not os.path.exists(ARCHIVE):
         sys.exit("nothing to do: neither %s nor %s exists" % (ADAPTER, ARCHIVE))
 
-    if os.path.exists(ADAPTER):
-        with open(ADAPTER, "r", encoding="utf-8", newline="") as fh:
-            src = fh.read()
-        if ANCHOR in src:
-            print("SKIP: already patched: %s" % ADAPTER)
-            return 0
-        if not os.path.exists(ARCHIVE):
-            sys.exit(
-                "adapter is unpatched but the archive is gone; "
-                "set TM_ARCHIVE to the TermMate.sublime-package"
-            )
-
     stamp = time.strftime("%Y%m%d-%H%M%S")
     os.makedirs(BACKUP_DIR, exist_ok=True)
+    move_archive(stamp)
 
-    if os.path.exists(ADAPTER):
-        shutil.copy2(
-            ADAPTER, os.path.join(BACKUP_DIR, "opencode_agent-%s.py" % stamp)
-        )
-
-    backup_archive = os.path.join(BACKUP_DIR, "TermMate-%s.sublime-package" % stamp)
-    shutil.move(ARCHIVE, backup_archive)
-    print("archive  -> %s" % backup_archive)
-
-    if os.path.isdir(TARGET):
-        shutil.rmtree(TARGET)
-    with zipfile.ZipFile(backup_archive) as zf:
-        zf.extractall(TARGET)
-    print("unpacked -> %s" % TARGET)
+    if not os.path.exists(ADAPTER):
+        archive = os.path.join(BACKUP_DIR, "TermMate-%s.sublime-package" % stamp)
+        if os.path.isdir(TARGET):
+            shutil.rmtree(TARGET)
+        with zipfile.ZipFile(archive) as zf:
+            zf.extractall(TARGET)
+        print("unpacked -> %s" % TARGET)
 
     with open(ADAPTER, "r", encoding="utf-8", newline="") as fh:
         src = fh.read()
+
+    pending = [edit for edit in EDITS if edit[1] not in src]
+    if not pending:
+        print("SKIP: already patched: %s" % ADAPTER)
+        return 0
+
     nl = "\r\n" if "\r\n" in src else "\n"
-    old, new = OLD.replace("\n", nl), NEW.replace("\n", nl)
-    hits = src.count(old)
-    if hits != 1:
-        sys.exit(
-            "FAIL: anchor matched %d times (expected 1); the adapter changed, "
-            "inspect genfoundry/opencode_agent.py manually" % hits
-        )
-    src = src.replace(old, new)
+    for name, _, old, new in pending:
+        hits = src.count(old)
+        if hits != 1:
+            sys.exit(
+                "FAIL: %s anchor matched %d times (expected 1); the adapter "
+                "changed, inspect genfoundry/opencode_agent.py manually"
+                % (name, hits)
+            )
+        src = src.replace(old, new.replace("\n", nl))
+        print("edits    : %s" % name)
+
     compile(src, ADAPTER, "exec")  # syntax gate before writing
+    backup = os.path.join(BACKUP_DIR, "opencode_agent-%s.py" % stamp)
+    shutil.copy2(ADAPTER, backup)
     with open(ADAPTER, "w", encoding="utf-8", newline="") as fh:
         fh.write(src)
-    print("OK: patched %s" % ADAPTER)
+    print("patched  -> %s" % ADAPTER)
+    print("backup   -> %s" % backup)
     print()
     print("Restart Sublime Text, then open 'TermMate: Model'.")
     return 0
