@@ -69,7 +69,12 @@
   已验证：拿 `%TEMP%\TermMate.sublime-package.disabled.102`（原始归档）在沙箱里跑一次，产物与线上安装文件**逐字节相同**；再跑一次打印 `SKIP`。
 - 脚本此前在"归档已移走、只剩解包目录"时直接退出——这正是本轮的状态；现在改成就地打补丁。
 - 0.10.2 调用的 12 条路由在 2.4.5 上全部存在（`/api/info` … `/revert/commit`），只有 `{pid}` 与规范的 `{requestID}` 命名差异。
-  未验证的是 UI 侧：模型列表是否填充、DCP 压缩是否不再报权限错——需要重启后在 Sublime 里看一眼（手册 §17.3）。
+- 2026-12-11 复核（opencode CLI **2.5.1**）：Package Control 于 **12-08 21:46** 又更新了一次（归档 580,158 B，`release_time` 2026-12-07），
+  把补丁冲掉。重跑 `tm_patch_v2race.py`（两锚点仍各命中 1 次）→ 独立驱动 `connect()` 后轮询 `available_models`：
+  **2.0 s 拿到 23 个模型**并发出一次 `models_update`（`opencode/muse-ember-1.1-free` 等），产物仍与 `patched.102` 逐字节相同。
+  坑：`_fetch_models()` 是 `asyncio.create_task(...)` 起的后台任务（`opencode_agent.py:1018`），`connect()` 返回时它常还没跑完，
+  立刻读 `available_models` 会得到 0 —— 要轮询。
+- 仍未验证的是 **UI 侧**：模型列表是否填充、DCP 压缩是否不再报权限错——需要重启后在 Sublime 里看一眼（手册 §17.3）。
 
 ## 文件清单
 
@@ -107,8 +112,8 @@ python tm_patch_v2race.py
 脚本把 `Installed Packages\TermMate.sublime-package` 移出（备份到 `%TEMP%\termmate_backups`）→ 解包到 `Packages\TermMate` →
 打补丁（幂等，已打过输出 `SKIP`）→ 提示重启。路径可用 `TM_ARCHIVE` / `TM_TARGET` / `TM_BACKUP_DIR` 覆盖。
 
-**必须重启 Sublime Text**（插件宿主仅在启动时加载该模块）。还原：用 `backups\opencode_agent.py.patched.091` 覆盖回原路径，
-或干脆让 Package Control 再更新一次。
+**必须重启 Sublime Text**（插件宿主仅在启动时加载该模块）。还原：用 `backups\` 中**与当前 TermMate 版本对应**的适配器覆盖回原路径
+（`patched.091` 对应 0.9.x，`patched.102` 对应 0.10.2），或干脆让 Package Control 再更新一次。
 
 ### TermMate 0.6.x（历史版本）
 

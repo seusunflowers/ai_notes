@@ -98,6 +98,14 @@ a different machine.
 > The only new work was the adapter's `compress` permission
 > ([§6.11](#611-compress-permission-plugin-tools),
 > [§15](#15-fourth-pass-opencode-v210-the-compress-permission)).
+>
+> **[v2.5.1]** Same machine, 2026-12-11: the CLI is now **`opencode 2.5.1`**,
+> Sublime Text 4 build 4215 (plugin host 3.14), **TermMate 0.10.2**. Package Control
+> had restored the archive on 2026-12-08 21:46:45, so both fixes were re-applied with
+> `tm_patch_v2race.py` and the result is still byte-identical to `3095EFA1…7A1EE`.
+> Adapter-level check on 2.5.1: `GET /api/model` returns **0 entries at t=0 and 23 at
+> t=1 s**; driving `connect()` and polling `available_models` reaches 23 in 2.0 s and
+> emits one `models_update` (§17.4).
 
 
 ### TermMate's bundled agent adapters
@@ -1417,10 +1425,10 @@ project sits on:
 
 | Package | Line | Latest at time of writing |
 |---|---|---|
-| `@opencode/cli` | **v2** (Go binary; what `opencode.ai/install` serves) | 2.0.x → **2.1.x** → **2.4.x**, stable since 2026-09-12; verified at **2.0.27**, **2.0.32**, **2.1.0** and **2.4.5** |
+| `@opencode/cli` | **v2** (Go binary; what `opencode.ai/install` serves) | 2.0.x → **2.1.x** → **2.4.x** → **2.5.x**, stable since 2026-09-12; verified at **2.0.27**, **2.0.32**, **2.1.0**, **2.4.5** and **2.5.1** |
 | `opencode-ai` | **v1** (the Python-era CLI TermMate targets) | 1.18.x, still maintained; **not installed** on the verification machine |
 | `TermMate` | 0.5.8 → 0.6.1, released 2026-09-16 / 2026-10-16 | still ships the v1-only adapter; `opencode_agent.py` is byte-identical across 0.5.8/0.6.0/0.6.1 |
-| `TermMate` **(current line)** | **0.7.0+** — 0.7.0 (2026-10-22) added native OpenCode v2 support; observed up to **0.9.3** (2026-11-25) and **0.10.2** (2026-12-07) | **§6 no longer applies.** *Both* the model-list race ([§16](#16-fifth-pass-termmate-070-upstream-v2-support--the-model-list-race), `tm_patch_v2race.py`) and the one-line `compress` permission ([§15.2](#152-the-fix)) must be re-applied after every upgrade → [§17](#17-sixth-pass-2026-12-07-termmate-0102--opencode-245) |
+| `TermMate` **(current line)** | **0.7.0+** — 0.7.0 (2026-10-22) added native OpenCode v2 support; observed up to **0.9.3** (2026-11-25) and **0.10.2** (2026-12-07) | **§6 no longer applies.** *Both* the model-list race ([§16](#16-fifth-pass-termmate-070-upstream-v2-support--the-model-list-race), `tm_patch_v2race.py`) and the one-line `compress` permission ([§15.2](#152-the-fix)) must be re-applied after every upgrade → [§17](#17-sixth-pass-2026-12-07-termmate-0102--opencode-245). Re-confirmed **2026-12-11**: archive restored 12-08 21:46, re-applied on opencode **2.5.1** (§17.4) |
 | Sublime Text | 4 | verified at build **4215** (plugin host Python **3.14**) |
 
 The reproducible fix — patcher, harness, backups, hashes — lives in
@@ -1977,3 +1985,33 @@ the plugin host, and the route set above matches.
 Not verified (needs a UI look): that the Model picker fills after the restart and
 that DCP compression stops erroring in a live chat — both are the same checks as
 §16.3 and §15.3, and they cannot be driven from outside Sublime.
+
+### 17.4 Recurrence (2026-12-08), re-applied 2026-12-11 on 2.5.1
+
+The §16.5 loop fired a third time: Package Control restored
+`Installed Packages\TermMate.sublime-package` (**580 158 B**, mtime
+**2026-12-08 21:46:45**) and deleted `Packages\TermMate\`. Re-running
+`python tm_patch_v2race.py` re-applied both hunks — each anchor still matched exactly
+once — and reproduced the installed adapter **byte-for-byte**: 112 975 B LF,
+`3095EFA1…7A1EE`. Sublime Text was restarted and the plugin host recompiled the
+module (`__pycache__\opencode_agent.cpython-314.pyc`, 2026-12-11 21:39:55), which is
+how you confirm the new code is actually loaded rather than trusting the file hash.
+
+Adapter-level verification on **opencode 2.5.1**, driven outside Sublime:
+
+| check | result |
+|---|---|
+| `GET /api/model` immediately after `connect()` | `{"location":…,"data":[]}` — **0** entries |
+| same call 1 s later | **23** entries (`opencode/muse-ember-1.1-free`, `opencode/subq-savant-1.4-free`, …) |
+| drive `connect()`, then poll `available_models` | **23 models in 2.0 s**, `_message_queue` sees exactly one `models_update` |
+
+**Re-verification gotcha.** `_fetch_models()` is launched as a background task —
+`opencode_agent.py:1018`, `asyncio.create_task(self._fetch_models())` — so
+`connect()` normally returns *before* it has run. Reading `available_models`
+straight after `connect()` therefore reports `0` even on a correctly patched
+adapter; **poll**, or spy on `_message_queue.put`. It is the same race the patch
+fixes, observed from the outside, and it is the easiest way to convince yourself
+the patch is not working when it is.
+
+Still not verified from outside Sublime: the picker actually filling and DCP
+compression succeeding (§17.3).
