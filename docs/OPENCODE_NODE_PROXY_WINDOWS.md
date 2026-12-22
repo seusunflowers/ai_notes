@@ -17,6 +17,7 @@
 | 2 | curl / git 能通，于是判断"网络没问题" | curl 默认读 `HTTPS_PROXY`，Node 不读——**两者行为不同** | §1 |
 | 3 | 设了代理变量后，**关掉代理节点**连国内模型（deepseek / moonshot / longcat）也 `ECONNREFUSED` | 所有 https 都被送进代理，而 `NO_PROXY` 没放行国内域名 | §3 |
 | 4 | 重启后变量像失效了 | 这些变量是父进程**运行时注入**的（注册表 User/Machine 为空，仅进程级有值），或没重启进程 | §4 |
+| 5 | opencode 2.5.x 上按 §2.2 写了注册表变量，`opencode service restart` 后仍然超时 | 服务由旧服务重启、继承旧环境；V2.5.1 是 Bun 构建，落盘要用 `opencode service set env` | §2.3 |
 
 **关键判据**：
 
@@ -92,6 +93,37 @@ foreach ($n in 'NODE_USE_ENV_PROXY','HTTPS_PROXY','NO_PROXY') {
 ```
 
 **然后必须完全退出 opencode 再启动**（环境变量只在进程启动时继承；当前会话仍是旧环境）。
+
+### 2.3 V2.5.1（Bun 构建）实测补充：把变量写进托管服务
+
+`@opencode/cli@2.5.x` 的 `bin/opencode.exe` 是 **Bun 1.4 编译的单文件**，不是系统 Node。
+实测结论（2026-12，本机 Clash mixed-port 7897）：
+
+- Bun 的 `fetch` **直接认** `HTTPS_PROXY`/`NO_PROXY`，不需要 `NODE_USE_ENV_PROXY`
+  （该变量只影响 Bun 的 `node:http` 兼容层，留着无害）。§2.2 的注册表写法对
+  **CLI 进程**有效，但**不会**进后台服务。
+- 后台服务由客户端进程派生，`opencode service restart` 是**旧服务自己重启自己**，
+  新进程继承旧环境 → 改注册表后 restart 一百次也不会生效（症状：注册表有值，
+  `node -p process.env.HTTPS_PROXY` 在 shell 工具里仍为空）。
+- 正确落盘位置是托管服务的私有配置：
+
+```powershell
+opencode service set env HTTPS_PROXY http://127.0.0.1:7897
+opencode service set env NO_PROXY "127.0.0.1,localhost,::1,opencode.ai,api.deepseek.com,api.moonshot.ai,api.moonshot.cn,api.longcat.chat"
+opencode service get env        # 确认
+```
+
+每次 `set env` 都会**停掉正在运行的服务**（当前会话的 shell 会被打断，属正常，
+客户端会自动重启）。`--standalone` / `serve` 不读这份配置，只读自己进程的环境。
+
+- 验证服务是否真的走代理：用 `webfetch` 取 `https://www.google.com/generate_204`，
+  返回 `EmptyBody … 204` 即为通（直连是超时）。比跑模型快得多，模型可能因配额 429。
+- 走 ACP 的 Antigravity 模型还要额外一条，否则插件会因为你环境里有
+  `GEMINI_API_KEY` 而自动选 `gemini-api-key` 认证，撞免费层 `limit: 0`：
+
+```powershell
+opencode service set env ANTIGRAVITY_ACP_AUTH_METHOD oauth-personal
+```
 
 ---
 
