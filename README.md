@@ -9,6 +9,7 @@
 ai_notes/
 ├── docs/        排障与安装手册，面向 agent 编写
 │   ├── JUPYTER_AI_OPENCODE_WINDOWS.md
+│   ├── OPENCODE_ANTIGRAVITY_ACP_WINDOWS.md
 │   ├── OPENCODE_NODE_PROXY_WINDOWS.md
 │   ├── SUBLIME_TEXT_MARKDOWNPREVIEW_LATEX.md
 │   ├── SUBLIME_TEXT_TERMMATE_OPENCODEV2_SUPPORT.md
@@ -24,6 +25,7 @@ ai_notes/
 | 手册 | 解决什么 |
 |---|---|
 | `JUPYTER_AI_OPENCODE_WINDOWS.md` | Windows 上安装 JupyterLab / Jupyter AI，并把 OpenCode、Claude、Codex 等 ACP Agent 接成聊天后端 |
+| `OPENCODE_ANTIGRAVITY_ACP_WINDOWS.md` | Windows 上在 OpenCode 中配置 Antigravity（`opencode-antigravity-acp`、`AGY_BIN`、TUI 侧栏配额插件 `agy-quota` 的 `windowsHide` 与代理回读、以及原生合规载入 `AGENTS.md` 与 `skills.json`） |
 | `OPENCODE_NODE_PROXY_WINDOWS.md` | Windows 上让 OpenCode 的 Node/Bun 请求走代理（`NODE_USE_ENV_PROXY` / `HTTPS_PROXY` / `NO_PROXY`） |
 | `SUBLIME_TEXT_MARKDOWNPREVIEW_LATEX.md` | Sublime Text 4 的 MarkdownPreview 插件在浏览器预览时无法渲染 LaTeX 数学公式。含 `arithmatex` / MathJax v3 / KaTeX 补丁、无空行公式预处理与独立验证脚本 |
 | `SUBLIME_TEXT_TERMMATE_OPENCODEV2_SUPPORT.md` | Sublime Text 4 的 TermMate 包接不上 OpenCode v2：模型列表为空、无输出。含 v1→v2 API 差异对照表、事件映射、补丁代码、不依赖 Sublime 的验证脚本，以及覆盖归档的安装与回滚步骤 |
